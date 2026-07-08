@@ -4,8 +4,8 @@ import {
   CURRENT_USER_STORAGE_KEY,
   LEAVES_STORAGE_KEY,
   NOTIFICATIONS_STORAGE_KEY,
-  PROFILES_STORAGE_KEY,
   PROFILE_PICTURES_STORAGE_KEY,
+  PROFILES_STORAGE_KEY,
   STORAGE_KEY,
   attendanceStorageKey,
   defaultEmployees,
@@ -13,9 +13,11 @@ import {
   getDashboardStats,
   getEmployeeAttendanceRecords,
   getEmployeeLeaveRequests,
+  getUserProfileImage,
   mergeById,
   readEmployeeAttendance,
   readLocalStorageJson,
+  saveUserProfileImage,
   setSharedUserDataState,
   writeEmployeeAttendance,
   writeLocalStorageJson,
@@ -72,10 +74,10 @@ function readSharedState() {
   const leaves = readLocalStorageJson(LEAVES_STORAGE_KEY, savedState.leaves || []);
   const notifications = readLocalStorageJson(NOTIFICATIONS_STORAGE_KEY, savedState.notifications || []);
   const profiles = readLocalStorageJson(PROFILES_STORAGE_KEY, savedState.employees || fallbackEmployees);
-  const pictures = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
   const employees = (savedState.employees?.length ? savedState.employees : fallbackEmployees).map((employee) => {
     const profile = profiles.find((item) => item.employeeId === employee.id || item.id === employee.id || item.email === employee.email);
     const name = profile?.fullName || profile?.name || employee.name;
+    const savedPicture = getUserProfileImage(employee.id);
     return {
       ...employee,
       ...profile,
@@ -83,7 +85,7 @@ function readSharedState() {
       employeeId: employee.id,
       name,
       fullName: name,
-      profilePicture: pictures[employee.id] ?? profile?.profilePicture ?? employee.profilePicture ?? '',
+      profilePicture: savedPicture || profile?.profilePicture || employee.profilePicture || '',
     };
   });
   const attendance = mergeById(
@@ -105,10 +107,9 @@ function saveSharedState(state) {
   writeLocalStorageJson(LEAVES_STORAGE_KEY, state.leaves || []);
   writeLocalStorageJson(NOTIFICATIONS_STORAGE_KEY, state.notifications || []);
   writeLocalStorageJson(PROFILES_STORAGE_KEY, state.employees || []);
-  writeLocalStorageJson(
-    PROFILE_PICTURES_STORAGE_KEY,
-    (state.employees || []).reduce((map, employee) => ({ ...map, [employee.id]: employee.profilePicture || '' }), {})
-  );
+  (state.employees || []).forEach((employee) => {
+    if (employee?.id && employee.profilePicture) saveUserProfileImage(employee.id, employee.profilePicture);
+  });
   (state.employees || []).forEach((employee) => {
     const records = (state.attendance || []).filter((record) => record.employeeId === employee.id || record.employeeEmail === employee.email);
     writeEmployeeAttendance(employee.id, records);
@@ -128,6 +129,11 @@ export function AppDataProvider({ children }) {
 
   useEffect(() => {
     async function load() {
+      const localPictures = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, null);
+      const asyncPictures = localPictures ? null : await AsyncStorage.getItem(PROFILE_PICTURES_STORAGE_KEY);
+      if (asyncPictures) {
+        writeLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, JSON.parse(asyncPictures));
+      }
       const sharedState = readSharedState();
       const sessionValue = await AsyncStorage.getItem(CURRENT_USER_STORAGE_KEY);
       setCurrentUser(sessionValue ? JSON.parse(sessionValue) : null);

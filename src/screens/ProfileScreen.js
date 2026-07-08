@@ -5,12 +5,14 @@ import BottomNav from '../components/BottomNav';
 import PrimaryButton from '../components/PrimaryButton';
 import Screen from '../components/Screen';
 import { useAppData } from '../context/AppDataContext';
+import { getUserProfileImage } from '../sharedUserData';
 import colors from '../theme/colors';
 
 export default function ProfileScreen({ navigation }) {
   const { employee, updatePhone } = useAppData();
   const [phone, setPhone] = useState(employee.phone);
   const [message, setMessage] = useState('');
+  const savedProfileImage = getUserProfileImage(employee.id) || employee.profilePicture || '';
   const initials = employee.name
     .split(' ')
     .filter(Boolean)
@@ -36,8 +38,8 @@ export default function ProfileScreen({ navigation }) {
     <View style={styles.root}>
       <Screen>
         <View style={styles.profileHero}>
-          {employee.profilePicture ? (
-            <Image source={{ uri: employee.profilePicture }} style={styles.photo} />
+          {savedProfileImage ? (
+            <Image source={{ uri: savedProfileImage }} style={styles.photo} />
           ) : (
             <View style={styles.photo}>
               <Text style={styles.photoText}>{initials}</Text>

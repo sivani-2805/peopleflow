@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 export const CURRENT_USER_STORAGE_KEY = 'peopleflow_current_user_v1';
 export const STORAGE_KEY = 'peopleflow_expo_state_v1';
 export const LEAVES_STORAGE_KEY = 'peopleflow_leave_requests_v1';
@@ -70,6 +72,30 @@ export function writeLocalStorageJson(key, value) {
   } catch {
     // Storage can be unavailable in private or restricted browsers.
   }
+}
+
+export function getUserProfileImage(employeeId) {
+  if (!employeeId) return '';
+  const picturesByEmployeeId = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
+  return picturesByEmployeeId[employeeId] || '';
+}
+
+export function saveUserProfileImage(employeeId, imageBase64) {
+  if (!employeeId || !imageBase64) return '';
+  const picturesByEmployeeId = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
+  const nextPictures = { ...picturesByEmployeeId, [employeeId]: imageBase64 };
+  writeLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, nextPictures);
+  AsyncStorage.setItem(PROFILE_PICTURES_STORAGE_KEY, JSON.stringify(nextPictures)).catch(() => {});
+  return imageBase64;
+}
+
+export function deleteUserProfileImage(employeeId) {
+  if (!employeeId) return;
+  const picturesByEmployeeId = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
+  const nextPictures = { ...picturesByEmployeeId };
+  delete nextPictures[employeeId];
+  writeLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, nextPictures);
+  AsyncStorage.setItem(PROFILE_PICTURES_STORAGE_KEY, JSON.stringify(nextPictures)).catch(() => {});
 }
 
 export function attendanceStorageKey(employeeId) {
@@ -153,7 +179,7 @@ export function getCurrentUserProfile(employeeId) {
   if (!employee) return null;
 
   const profiles = readLocalStorageJson(PROFILES_STORAGE_KEY, sharedState.employees || []);
-  const picturesByEmployeeId = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
+  const savedPicture = getUserProfileImage(employee.id);
   const savedProfile = profiles.find((item) => item.employeeId === employee.id || item.id === employee.id || item.email === employee.email);
   const savedName = savedProfile?.fullName || savedProfile?.name || employee.fullName || employee.name;
 
@@ -165,7 +191,7 @@ export function getCurrentUserProfile(employeeId) {
     name: savedName,
     fullName: savedName,
     leaveBalance: { ...baseLeaveBalance, ...(employee.leaveBalance || {}), ...(savedProfile?.leaveBalance || {}) },
-    profilePicture: picturesByEmployeeId[employee.id] ?? savedProfile?.profilePicture ?? employee.profilePicture ?? '',
+    profilePicture: savedPicture || savedProfile?.profilePicture || employee.profilePicture || '',
   };
 }
 

@@ -62,12 +62,15 @@ import {
   STORAGE_KEY,
   attendanceStorageKey,
   defaultEmployees,
+  deleteUserProfileImage,
   getCurrentUserProfile,
   getDashboardStats,
   getEmployeeAttendanceRecords,
   getEmployeeLeaveRequests,
+  getUserProfileImage,
   readEmployeeAttendance,
   readLocalStorageJson,
+  saveUserProfileImage,
   setSharedUserDataState,
   writeEmployeeAttendance,
   writeLocalStorageJson,
@@ -364,8 +367,8 @@ function mergeById(...lists) {
 function mergeEmployees(baseEmployees, savedProfiles, savedPictures = {}) {
   return baseEmployees.map((employee) => {
     const saved = savedProfiles.find((item) => item.employeeId === employee.id || item.id === employee.id || item.email === employee.email);
-    const savedPicture = savedPictures[employee.id];
-    if (!saved) return { ...employee, profilePicture: savedPicture ?? employee.profilePicture ?? '' };
+    const savedPicture = savedPictures[employee.id] || getUserProfileImage(employee.id);
+    if (!saved) return { ...employee, profilePicture: savedPicture || employee.profilePicture || '' };
     const savedName = saved.fullName || saved.name;
     return {
       ...employee,
@@ -374,17 +377,21 @@ function mergeEmployees(baseEmployees, savedProfiles, savedPictures = {}) {
       employeeId: employee.id,
       name: savedName || employee.name,
       fullName: savedName || employee.name,
-      profilePicture: savedPicture ?? saved.profilePicture ?? employee.profilePicture ?? '',
+      profilePicture: savedPicture || saved.profilePicture || employee.profilePicture || '',
       leaveBalance: { ...baseLeaveBalance, ...(employee.leaveBalance || {}), ...(saved.leaveBalance || {}) },
     };
   });
 }
 
 function profilePictureMapFromEmployees(employees = []) {
+  const savedPictures = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
   return employees.reduce((map, employee) => {
-    if (employee?.id) map[employee.id] = employee.profilePicture || '';
+    if (employee?.id) {
+      const picture = employee.profilePicture || savedPictures[employee.id];
+      if (picture) map[employee.id] = picture;
+    }
     return map;
-  }, {});
+  }, { ...savedPictures });
 }
 
 function upsertEmployeeProfile(profiles, profile) {
@@ -717,6 +724,11 @@ export default function PeopleFlowApp() {
         const asyncState = asyncSaved ? JSON.parse(asyncSaved) : undefined;
         if (asyncState) {
           writeLocalStorageJson(STORAGE_KEY, asyncState);
+        }
+        const localPictures = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, null);
+        const asyncPictures = localPictures ? null : await AsyncStorage.getItem(PROFILE_PICTURES_STORAGE_KEY);
+        if (asyncPictures) {
+          writeLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, JSON.parse(asyncPictures));
         }
         if (asyncState) {
           const localState = readPersistentState(asyncState);
@@ -1097,16 +1109,23 @@ export default function PeopleFlowApp() {
           employee={employee}
           onUpdate={(updates) => {
             const savedName = updates.fullName || updates.name || employee.name;
-            const savedProfile = { ...employee, ...updates, employeeId: employee.id, id: employee.id, fullName: savedName, name: savedName };
+            let savedProfileImage = getUserProfileImage(employee.id) || employee.profilePicture || '';
+            if (Object.prototype.hasOwnProperty.call(updates, 'profilePicture')) {
+              if (updates.profilePicture) {
+                savedProfileImage = saveUserProfileImage(employee.id, updates.profilePicture);
+              } else {
+                deleteUserProfileImage(employee.id);
+                savedProfileImage = '';
+              }
+            }
+            const savedProfile = { ...employee, ...updates, employeeId: employee.id, id: employee.id, fullName: savedName, name: savedName, profilePicture: savedProfileImage };
             setStateAndSave((current) => ({
               ...current,
               employees: current.employees.map((item) => (item.id === employee.id ? savedProfile : item)),
               notifications: [makeNotification('Profile updated', 'Your profile changes were saved.', 'profile', employee.id), ...(current.notifications || [])],
             }));
             const currentProfiles = readLocalStorageJson(PROFILES_STORAGE_KEY, []);
-            const currentPictures = readLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, {});
             writeLocalStorageJson(PROFILES_STORAGE_KEY, upsertEmployeeProfile(currentProfiles, savedProfile));
-            writeLocalStorageJson(PROFILE_PICTURES_STORAGE_KEY, { ...currentPictures, [employee.id]: savedProfile.profilePicture || '' });
           }}
         />
       )}
@@ -1823,6 +1842,7 @@ function History({ records }) {
 
 function Profile({ employee, onUpdate }) {
   const theme = useTheme();
+  const savedProfileImage = getUserProfileImage(employee.id) || employee.profilePicture || '';
   const [profile, setProfile] = useState({
     name: employee.name || '',
     phone: employee.phone || '',
@@ -1831,7 +1851,7 @@ function Profile({ employee, onUpdate }) {
     state: employee.state || '',
     postalCode: employee.postalCode || '',
     country: employee.country || '',
-    profilePicture: employee.profilePicture || '',
+    profilePicture: savedProfileImage,
   });
   const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
   const [profileMessage, setProfileMessage] = useState(null);
@@ -1853,6 +1873,7 @@ function Profile({ employee, onUpdate }) {
     if (!result.canceled) {
       const asset = result.assets[0];
       const uri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+      saveUserProfileImage(employee.id, uri);
       setProfileValue('profilePicture', uri);
       onUpdate({ employeeId: employee.id, profilePicture: uri });
       setProfileMessage({ type: 'info', text: 'Profile picture updated.' });
@@ -1923,6 +1944,7 @@ function Profile({ employee, onUpdate }) {
     setSuccess({ title: 'Password changed', message: 'Your password was updated successfully.' });
   }
   function deletePicture() {
+    deleteUserProfileImage(employee.id);
     setProfileValue('profilePicture', '');
     onUpdate({ employeeId: employee.id, profilePicture: '' });
     setConfirmDeletePicture(false);
@@ -3425,10 +3447,12 @@ function ProfileMark({ employee, small, medium, large, hero, heroMobile }) {
   const theme = useTheme();
   const sizeStyle = heroMobile ? styles.profileMarkHeroMobile : hero ? styles.profileMarkHero : large ? styles.profileMarkLarge : medium ? styles.profileMarkMedium : small ? styles.profileMarkSmall : styles.profileMark;
   const textStyle = heroMobile ? styles.profileMarkTextHeroMobile : hero ? styles.profileMarkTextHero : large ? styles.profileMarkTextLarge : styles.profileMarkText;
-  if (employee.profilePicture) return <Image source={{ uri: employee.profilePicture }} style={[sizeStyle, styles.profileImage]} />;
+  const employeeId = employee?.employeeId || employee?.id;
+  const savedPicture = getUserProfileImage(employeeId) || employee?.profilePicture || '';
+  if (savedPicture) return <Image source={{ uri: savedPicture }} style={[sizeStyle, styles.profileImage]} />;
   return (
     <View style={[sizeStyle, styles.profileFallback, { backgroundColor: theme.accent }]}>
-      <Text style={textStyle}>{initials(employee.name)}</Text>
+      <Text style={textStyle}>{initials(employee?.name || 'User')}</Text>
     </View>
   );
 }

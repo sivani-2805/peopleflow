@@ -4,7 +4,7 @@ import BottomNav from '../components/BottomNav';
 import InfoCard from '../components/InfoCard';
 import Screen from '../components/Screen';
 import { useAppData } from '../context/AppDataContext';
-import { getCurrentUserProfile, getDashboardStats } from '../sharedUserData';
+import { getCurrentUserProfile, getDashboardStats, getUserProfileImage } from '../sharedUserData';
 import colors from '../theme/colors';
 
 const actions = [
@@ -18,6 +18,7 @@ export default function DashboardScreen({ navigation }) {
   const { employee: contextEmployee, attendance } = useAppData();
   const employee = getCurrentUserProfile(contextEmployee?.id) || contextEmployee;
   const dashboardStats = getDashboardStats(employee?.id);
+  const savedProfileImage = getUserProfileImage(employee?.id) || employee.profilePicture || '';
   const avatarInitials = employee.name
     .split(' ')
     .filter(Boolean)
@@ -41,8 +42,8 @@ export default function DashboardScreen({ navigation }) {
             <Text style={styles.name}>{employee.name}</Text>
             <Text style={styles.meta}>{employee.id} - {employee.department}</Text>
           </View>
-          {employee.profilePicture ? (
-            <Image source={{ uri: employee.profilePicture }} style={styles.avatar} />
+          {savedProfileImage ? (
+            <Image source={{ uri: savedProfileImage }} style={styles.avatar} />
           ) : (
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{avatarInitials}</Text>
